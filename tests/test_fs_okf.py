@@ -100,7 +100,11 @@ def test_execute_sync_removes_stale_reserved_body_and_writes_index(tmp_path):
     """予約名回避で本文名が変わった未変更ページは再取得され、旧 index.md 残骸が消える."""
     page_dir = tmp_path / "【DEV】 index"
     page_dir.mkdir(parents=True)
-    (page_dir / "index.md").write_text("旧形式の本文", encoding="utf-8")
+    (page_dir / "index.md").write_text(
+        '---\nconfluence_url: "https://confluence.example.com/pages/viewpage.action?pageId=1"\n'
+        'confluence_page_id: "1"\ntitle: "index"\n---\n\n旧形式の本文',
+        encoding="utf-8",
+    )
 
     manifest = Manifest(
         base_url="https://confluence.example.com",
@@ -147,3 +151,97 @@ def test_execute_sync_removes_stale_reserved_body_and_writes_index(tmp_path):
     assert bundle_index.exists()
     assert 'okf_version: "0.3"' in bundle_index.read_text(encoding="utf-8")
     assert os.path.exists(tmp_path / ".c2m_manifest.json")
+
+
+def test_write_bundle_index_updates_quoted_okf_version_key(tmp_path):
+    """引用符付き okf_version キーでも重複させずに更新する."""
+    index = tmp_path / "index.md"
+    index.write_text('---\n"okf_version": "0.2"\ntitle: "自前の束"\n---\n\n# 旧目次\n', encoding="utf-8")
+    write_bundle_index(str(tmp_path), [])
+    content = index.read_text(encoding="utf-8")
+    assert content.count("okf_version") == 1
+    frontmatter = yaml.safe_load(content.split("---")[1])
+    assert frontmatter["okf_version"] == "0.3"
+    assert frontmatter["title"] == "自前の束"
+
+
+def _old_reserved_body(page_id):
+    return (
+        f'---\nconfluence_url: "https://confluence.example.com/pages/viewpage.action?pageId={page_id}"\n'
+        f'confluence_page_id: "{page_id}"\n---\n\n旧形式の本文'
+    )
+
+
+def test_execute_sync_change_removes_stale_reserved_body(tmp_path):
+    """ページ更新 (CHANGE) でも旧予約名の本文残骸が削除される."""
+    page_dir = tmp_path / "【DEV】 log"
+    page_dir.mkdir(parents=True)
+    (page_dir / "log.md").write_text(_old_reserved_body("1"), encoding="utf-8")
+    manifest = Manifest(
+        base_url="https://confluence.example.com",
+        roots=ManifestRoots(root_page_ids=["1"]),
+        pages={"1": PageManifestEntry(1, "log", None, "【DEV】 log", "log.md", state="done")},
+    )
+    inventory = Inventory(pages={"1": PageInventoryEntry("1", 2, "log", None, "DEV")})
+    client = MagicMock()
+    client.get_page.return_value = {
+        "version": {"number": 2},
+        "body": {"storage": {"value": "<p>本文</p>"}},
+        "space": {"key": "DEV"},
+    }
+    client.get_attachments.return_value = []
+    execute_sync(
+        client=client,
+        converter=MagicMock(convert=lambda *a, **kw: "本文"),
+        output_dir=str(tmp_path),
+        manifest=manifest,
+        inventory=inventory,
+        plan=compute_diff(manifest, inventory),
+        base_url="https://confluence.example.com",
+    )
+    assert not (page_dir / "log.md").exists()
+    assert (page_dir / "log-page.md").exists()
+
+
+def test_execute_sync_keeps_bundle_index_when_discovery_incomplete(tmp_path):
+    """探索失敗時は既存の束ルート index.md を上書きしない."""
+    index = tmp_path / "index.md"
+    index.write_text('---\nokf_version: "0.3"\n---\n\n# Confluence ページ\n\n* [既存](x.md)\n', encoding="utf-8")
+    manifest = Manifest(base_url="https://confluence.example.com", roots=ManifestRoots(root_page_ids=["1"]))
+    inventory = Inventory(pages={}, discovery_incomplete=True)
+    execute_sync(
+        client=MagicMock(),
+        converter=MagicMock(),
+        output_dir=str(tmp_path),
+        manifest=manifest,
+        inventory=inventory,
+        plan=compute_diff(manifest, inventory),
+        base_url="https://confluence.example.com",
+    )
+    assert "既存" in index.read_text(encoding="utf-8")
+
+
+def test_export_tree_fs_removes_stale_reserved_body_on_overwrite(tmp_path):
+    """既存出力先へのフル出力でも旧予約名の本文残骸が削除される."""
+    page_dir = tmp_path / "【DOC】 index"
+    page_dir.mkdir(parents=True)
+    (page_dir / "index.md").write_text(_old_reserved_body("100"), encoding="utf-8")
+    client = MagicMock()
+    client.get_page.return_value = {
+        "id": "100",
+        "title": "index",
+        "body": {"storage": {"value": "<p>本文</p>"}},
+        "space": {"key": "DOC"},
+        "version": {"number": 1},
+    }
+    client.get_attachments.return_value = []
+    root = PageNode("100", "index", 1, "【DOC】 index", "index-page.md")
+    export_tree_fs(
+        client=client,
+        converter=MagicMock(convert=lambda *a, **kw: "本文"),
+        output_dir=str(tmp_path),
+        root_nodes=[root],
+        base_url="https://confluence.example.com",
+    )
+    assert not (page_dir / "index.md").exists()
+    assert (page_dir / "index-page.md").exists()

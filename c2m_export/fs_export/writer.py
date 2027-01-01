@@ -13,7 +13,7 @@ from c2m_export.fs_export.frontmatter import generate_frontmatter
 from c2m_export.fs_export.links import rewrite_attachment_links
 from c2m_export.fs_export.manifest import AttachmentManifestEntry, PageManifestEntry
 from c2m_export.fs_export.models import AttachmentRef, ExportResult, PageNode, SkipRecord
-from c2m_export.fs_export.okf import write_bundle_index
+from c2m_export.fs_export.okf import remove_stale_reserved_body, write_bundle_index
 from c2m_export.utils import generate_unique_name, mb_to_bytes, sanitize_filename
 
 logger = logging.getLogger(__name__)
@@ -346,6 +346,9 @@ def _process_node(
         encoded_bytes = full_content.encode("utf-8")
         with open(body_filepath, "wb") as f:
             f.write(encoded_bytes)
+
+        # 既存出力先への上書き時、予約名回避で改名された旧本文の残骸を取り除く
+        remove_stale_reserved_body(page_dir, node.body_file_name, node.page_id)
 
         result.total_pages += 1
         result.total_bytes += len(encoded_bytes)

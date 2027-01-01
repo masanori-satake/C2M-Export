@@ -11,6 +11,8 @@ import re
 from typing import List, Optional, Tuple
 from urllib.parse import quote
 
+import yaml
+
 logger = logging.getLogger(__name__)
 
 OKF_VERSION = "0.3"
@@ -67,12 +69,21 @@ def _preserved_frontmatter_lines(index_path: str) -> Optional[List[str]]:
         if lines[i] == "---":
             block = lines[: i + 1]
             version_line = f'okf_version: "{OKF_VERSION}"'
-            for j in range(1, len(block) - 1):
-                if re.match(r"^okf_version\s*:", block[j]):
-                    block[j] = version_line
-                    return block
-            block.insert(1, version_line)
-            return block
+            # 引用符付きキー ("okf_version": / 'okf_version':) も同じキーとして扱い、
+            # 重複キーを出さないよう既存行はすべて取り除いてから1行だけ入れる。
+            kept = [block[0]]
+            replaced = False
+            for line in block[1:-1]:
+                if re.match(r"^[\"\']?okf_version[\"\']?\s*:", line):
+                    if not replaced:
+                        kept.append(version_line)
+                        replaced = True
+                    continue
+                kept.append(line)
+            if not replaced:
+                kept.insert(1, version_line)
+            kept.append(block[-1])
+            return kept
     return None
 
 
@@ -113,3 +124,57 @@ def write_bundle_index(output_dir: str, entries: List[Tuple[str, str]]) -> str:
         f.write(content)
     os.replace(tmp_path, index_path)
     return index_path
+
+
+def _frontmatter_identifies_page(path: str, page_id: str) -> bool:
+    """ファイルのフロントマターが指定ページの本文であることを示すか判定する."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.readline().strip() != "---":
+                return False
+            lines = []
+            for line in f:
+                if line.strip() == "---":
+                    break
+                lines.append(line)
+            else:
+                return False
+        metadata = yaml.safe_load("".join(lines))
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return False
+    if not isinstance(metadata, dict):
+        return False
+    if "confluence_page_id" in metadata and str(metadata["confluence_page_id"]) != str(page_id):
+        return False
+    url = str(metadata.get("confluence_url") or metadata.get("resource") or "")
+    return url.endswith(f"/pages/viewpage.action?pageId={page_id}")
+
+
+def remove_stale_reserved_body(page_dir: str, body_file_name: str, page_id: str) -> bool:
+    """予約名回避で改名されたページの旧本文 (index.md / log.md) を取り除く.
+
+    旧名は現在の本文名から決定的に導けるため、再取得に失敗してマニフェストが
+    新名へ進んだ後でも、次回の同期・フル出力で掃除できる。誤削除を防ぐため、
+    旧ファイルのフロントマターが同じページを指す場合にのみ削除する。
+
+    Returns:
+        削除したら True
+    """
+    if not body_file_name.endswith("-page.md"):
+        return False
+    stem = body_file_name[: -len("-page.md")]
+    if stem.lower() not in RESERVED_STEMS:
+        return False
+    stale_path = os.path.join(page_dir, f"{stem}.md")
+    if not os.path.lexists(stale_path) or not _frontmatter_identifies_page(stale_path, page_id):
+        return False
+    try:
+        os.remove(stale_path)
+    except OSError as e:
+        logger.warning(
+            f"現象: 旧本文ファイル ({stale_path}) の削除に失敗しました。 原因: {e} "
+            "対処方法: 手動で削除してください (OKF 予約名の残骸は目次として誤読されます)。"
+        )
+        return False
+    logger.info(f"旧本文ファイルを削除しました: {stale_path}")
+    return True
