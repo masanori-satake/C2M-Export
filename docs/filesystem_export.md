@@ -29,6 +29,7 @@ python -m c2m_export.fsexport
 
 ### 出力結果と動作仕様
 - エクスポート完了後、`output_dir` 配下にディレクトリ/ファイル構造、Markdown ファイル（YAML Frontmatter 付き）、添付バイナリ、および実行結果サマリファイル `fsexport_summary_<YYYYMMDD_HHMMSS>.txt` が出力されます。
+- 出力は Open Knowledge Format (OKF) v0.3 のバンドルとして読める形式です。出力ルートに束ルート `index.md`（`okf_version: "0.3"` と起点ページへのリンク一覧）を生成し、各ページ本文のフロントマターには `type: "Confluence Page"`、`title`、`resource`（元ページ URL）、`sources`、`generated`、`x-c2m-*` 拡張キーと、互換のための従来キー（`confluence_url` 等）を出力します。項目対応・予約名（`index.md` / `log.md`）の扱い・旧形式からの移行案内は [OKF v0.3 対応表](okf-mapping.md) を参照してください。なお `page_filename_mode: "index"` では本文が予約名 `index.md` になるため OKF コンセプトとして認識されません。OKF として使う場合は既定の `title` モードを使ってください。
 - `#` で始まる添付ファイル名もリンク書き換えの対象です。`original` ではダウンロード URL に書き換え、`relative` では未保存の添付参照を未解決件数に含めます。
 - サマリの出力先作成やファイル書き込みに失敗した場合も、実行結果はログに出力され、日本語のエラーで原因と対処方法を確認できます。
 - ルートページ・子ページ・Space のルート一覧の取得失敗も、対象と理由をサマリに記録します。全起点の取得に失敗した場合は、失敗サマリを出力して終了コード 1 で終了します。

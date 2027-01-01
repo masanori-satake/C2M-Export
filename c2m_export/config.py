@@ -952,6 +952,9 @@ class FsExportConfig:
             raise ValueError("page_filename_mode must be 'title' or 'index'")
         if self.deletion_policy not in ["quarantine", "delete", "report"]:
             raise ValueError("deletion_policy must be 'quarantine', 'delete', or 'report'")
+        # OKF 予約名と衝突すると束ルート index.md をマニフェストで上書きしてしまう
+        if os.path.basename(self.manifest_name).lower() in ["index.md", "log.md"]:
+            raise ValueError("manifest_name must not be 'index.md' or 'log.md' (OKF reserved filenames)")
 
         self.base_url = self.base_url.rstrip("/")
 

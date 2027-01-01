@@ -13,6 +13,7 @@ from c2m_export.fs_export.frontmatter import generate_frontmatter
 from c2m_export.fs_export.links import rewrite_attachment_links
 from c2m_export.fs_export.manifest import AttachmentManifestEntry, PageManifestEntry
 from c2m_export.fs_export.models import AttachmentRef, ExportResult, PageNode, SkipRecord
+from c2m_export.fs_export.okf import remove_stale_reserved_body, write_bundle_index
 from c2m_export.utils import generate_unique_name, mb_to_bytes, sanitize_filename
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,21 @@ def export_tree_fs(
             frontmatter_fields=frontmatter_fields,
             base_url=base_url,
             manifest_pages=manifest_pages,
+        )
+
+    # OKF バンドルの束ルート index.md を生成する (失敗しても本文出力は成功として扱う)
+    entries = [
+        (root.title, f"{root.relative_dir_path}/{root.body_file_name}")
+        for root in root_nodes
+        if os.path.exists(os.path.join(output_dir, root.relative_dir_path, root.body_file_name))
+    ]
+    try:
+        write_bundle_index(output_dir, entries)
+    except OSError as e:
+        logger.warning(
+            f"現象: OKF 束ルート index.md の書き込みに失敗しました。 原因: {e} "
+            "対処方法: 出力先ディレクトリの書き込み権限と、index.md という名前の"
+            "ディレクトリが無いことを確認してください。"
         )
 
     return result
@@ -330,6 +346,9 @@ def _process_node(
         encoded_bytes = full_content.encode("utf-8")
         with open(body_filepath, "wb") as f:
             f.write(encoded_bytes)
+
+        # 既存出力先への上書き時、予約名回避で改名された旧本文の残骸を取り除く
+        remove_stale_reserved_body(page_dir, node.body_file_name, node.page_id)
 
         result.total_pages += 1
         result.total_bytes += len(encoded_bytes)

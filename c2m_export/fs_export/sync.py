@@ -26,6 +26,7 @@ from c2m_export.fs_export.manifest import (
     save_manifest,
 )
 from c2m_export.fs_export.models import AttachmentRef, ExportResult, SkipRecord
+from c2m_export.fs_export.okf import body_file_name_for_stem, remove_stale_reserved_body, write_bundle_index
 from c2m_export.fs_export.quarantine import quarantine_path
 from c2m_export.utils import generate_unique_name, mb_to_bytes, sanitize_filename
 
@@ -206,7 +207,8 @@ def compute_paths_for_inventory(inventory: Inventory, page_filename_mode: str = 
             if page_filename_mode == "index":
                 body_file = "index.md"
             else:
-                body_file = f"{title_name if parent_id is None else unique_name}.md"
+                # OKF 予約名 (index.md / log.md) と衝突するタイトルは回避名にする
+                body_file = body_file_name_for_stem(title_name if parent_id is None else unique_name)
             paths_map[pid] = (dir_path, body_file)
             stack.append((pid, dir_path))
 
@@ -382,6 +384,9 @@ def execute_sync(
                 quarantine_dir_name=quarantine_dir_name,
                 timestamp=timestamp,
             )
+            # 予約名回避で本文名が変わったページは、更新・移動時も旧名の残骸を取り除く
+            if manifest.pages.get(pid) is not None and manifest.pages[pid].state == "done":
+                remove_stale_reserved_body(os.path.join(output_dir, new_rel), new_body_file, pid)
         elif page_act.action == ActionType.UNCHANGED and page_act.old_entry:
             # 要件 6.1: マニフェストに完了と記録されているがローカルに実ファイルが存在しない場合は未処理として再取得
             current_rel, current_body = computed_paths.get(
@@ -422,10 +427,44 @@ def execute_sync(
             else:
                 # 正常スキップ（再利用）
                 result.total_pages += 1
+            # 予約名回避で本文名が変わったページの旧名残骸を取り除く。
+            # 再取得に失敗した後の再試行成功時や、既に新名で完了している場合も
+            # ここで掃除できるよう、未変更分岐の最後に置く。
+            if (
+                os.path.exists(body_path)
+                and manifest.pages.get(pid) is not None
+                and manifest.pages[pid].state == "done"
+            ):
+                remove_stale_reserved_body(os.path.join(output_dir, current_rel), current_body, pid)
 
     manifest.completed = True
     manifest.finished_at = datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     save_manifest(manifest, output_dir, manifest_name)
+
+    # OKF バンドルの束ルート index.md を再生成する (既存フロントマターは保持される)。
+    # マニフェスト名が予約名の場合は設定検証で弾かれるが、直接呼び出し時も上書きしない。
+    if inventory.discovery_incomplete:
+        # 探索失敗時は削除判定と同様に目次も保留し、既存 index.md のリンクを失わない
+        logger.warning(
+            "現象: 探索が不完全なため OKF 束ルート index.md の再生成を保留しました。 "
+            "原因: 一部の起点・ページの取得失敗。 対処方法: 取得失敗の原因を解消して再実行してください。"
+        )
+    elif os.path.basename(manifest_name).lower() != "index.md":
+        entries = []
+        for pid, entry in inventory.pages.items():
+            if entry.parent_id is not None and entry.parent_id in inventory.pages:
+                continue
+            rel_path, body_file = computed_paths.get(pid, ("", ""))
+            if rel_path and os.path.exists(os.path.join(output_dir, rel_path, body_file)):
+                entries.append((entry.title, f"{rel_path}/{body_file}"))
+        try:
+            write_bundle_index(output_dir, entries)
+        except OSError as e:
+            logger.warning(
+                f"現象: OKF 束ルート index.md の書き込みに失敗しました。 原因: {e} "
+                "対処方法: 出力先ディレクトリの書き込み権限と、index.md という名前の"
+                "ディレクトリが無いことを確認してください。"
+            )
 
     return result
 
