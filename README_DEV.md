@@ -96,7 +96,8 @@ c2m_export/
 │   ├── models.py      # PageNode / AttachmentRef / SkipRecord / ExportResult 等
 │   ├── tree.py        # DFS 巡回とローカルパス割当（命名・衝突回避・パス長警告）
 │   ├── writer.py      # 本文 + Frontmatter 書き込み、添付 DL 保存、単一ファイル上限判定
-│   ├── frontmatter.py # YAML フロントマターの生成（純粋関数）
+│   ├── frontmatter.py # YAML フロントマターの生成（純粋関数、OKF v0.3 項目 + 従来キー）
+│   ├── okf.py         # OKF v0.3 補助（予約名回避・束ルート index.md 生成）
 │   ├── links.py       # 本文中の添付参照リンク書き換え（純粋関数）
 │   └── summary.py     # 実行結果サマリ生成（ログ + 日時サフィックス付きファイル出力）
 └── assessment/        # 分析ロジック一式
@@ -116,6 +117,18 @@ c2m_export/
 `fsexport.py` は探索失敗を `ExportResult.skipped_pages` に合流してからサマリを出力します。全起点の取得失敗時も、失敗サマリを出力して終了コード 1 で終了します。
 
 サマリ出力は、出力先ディレクトリの作成とファイル書き込みを同じ例外処理で保護し、失敗時もサマリのログ出力と戻り値を維持します。
+
+### OKF v0.3 対応
+
+ファイルシステム出力は OKF v0.3 バンドルとして読める形式にする（対応表は `docs/okf-mapping.md`）。
+`frontmatter.py` は必須 `type: "Confluence Page"` と `title` / `resource` / `sources` / `generated`、
+`x-c2m-*` 拡張キー、従来キー（`confluence_*` 等）を出力する。`frontmatter_fields` 指定時は
+`type` / `resource` / `confluence_url` を常に出力し、他は指定分のみとする。
+`okf.py` は予約名（`index.md` / `log.md`）回避の本文ファイル名決定と、束ルート `index.md`
+（`okf_version: "0.3"`、既存フロントマター保持）の生成を担い、writer（フル出力）と
+sync（差分同期）の双方から呼ぶ。`page_filename_mode: "index"` は従来形式を維持するが
+予約名のためコンセプトにならない。差分同期で本文ファイル名だけ変わった未変更ページは
+再取得し、旧名の本文残骸を削除する。`manifest_name` の予約名指定は設定検証で弾く。
 
 ### 同期時の探索・パス・マニフェスト
 

@@ -26,6 +26,7 @@ from c2m_export.fs_export.manifest import (
     save_manifest,
 )
 from c2m_export.fs_export.models import AttachmentRef, ExportResult, SkipRecord
+from c2m_export.fs_export.okf import body_file_name_for_stem, write_bundle_index
 from c2m_export.fs_export.quarantine import quarantine_path
 from c2m_export.utils import generate_unique_name, mb_to_bytes, sanitize_filename
 
@@ -206,7 +207,8 @@ def compute_paths_for_inventory(inventory: Inventory, page_filename_mode: str = 
             if page_filename_mode == "index":
                 body_file = "index.md"
             else:
-                body_file = f"{title_name if parent_id is None else unique_name}.md"
+                # OKF 予約名 (index.md / log.md) と衝突するタイトルは回避名にする
+                body_file = body_file_name_for_stem(title_name if parent_id is None else unique_name)
             paths_map[pid] = (dir_path, body_file)
             stack.append((pid, dir_path))
 
@@ -387,6 +389,12 @@ def execute_sync(
             current_rel, current_body = computed_paths.get(
                 pid, (page_act.old_entry.rel_path, page_act.old_entry.body_file)
             )
+            # 本文ファイル名だけが変わった場合 (OKF 予約名回避の導入等) は、
+            # 再取得後に旧名の本文が残骸として残らないよう、マニフェスト更新前に
+            # 掃除対象を覚えておく。
+            stale_body_path = None
+            if current_rel == page_act.old_entry.rel_path and current_body != page_act.old_entry.body_file:
+                stale_body_path = os.path.join(output_dir, current_rel, page_act.old_entry.body_file)
             if (page_act.old_entry.rel_path, page_act.old_entry.body_file) != (current_rel, current_body):
                 page_act.old_entry.rel_path = current_rel
                 page_act.old_entry.body_file = current_body
@@ -419,6 +427,21 @@ def execute_sync(
                     quarantine_dir_name=quarantine_dir_name,
                     timestamp=timestamp,
                 )
+                # 新名の本文が書けた場合のみ、旧名の残骸 (予約名 index.md 等) を取り除く
+                if (
+                    stale_body_path
+                    and os.path.exists(body_path)
+                    and os.path.lexists(stale_body_path)
+                    and os.path.abspath(stale_body_path) != os.path.abspath(body_path)
+                ):
+                    try:
+                        os.remove(stale_body_path)
+                        logger.info(f"旧本文ファイルを削除しました: {stale_body_path}")
+                    except OSError as e:
+                        logger.warning(
+                            f"現象: 旧本文ファイル ({stale_body_path}) の削除に失敗しました。 原因: {e} "
+                            "対処方法: 手動で削除してください (OKF 予約名の残骸は目次として誤読されます)。"
+                        )
             else:
                 # 正常スキップ（再利用）
                 result.total_pages += 1
@@ -426,6 +449,25 @@ def execute_sync(
     manifest.completed = True
     manifest.finished_at = datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     save_manifest(manifest, output_dir, manifest_name)
+
+    # OKF バンドルの束ルート index.md を再生成する (既存フロントマターは保持される)。
+    # マニフェスト名が予約名の場合は設定検証で弾かれるが、直接呼び出し時も上書きしない。
+    if os.path.basename(manifest_name).lower() != "index.md":
+        entries = []
+        for pid, entry in inventory.pages.items():
+            if entry.parent_id is not None and entry.parent_id in inventory.pages:
+                continue
+            rel_path, body_file = computed_paths.get(pid, ("", ""))
+            if rel_path and os.path.exists(os.path.join(output_dir, rel_path, body_file)):
+                entries.append((entry.title, f"{rel_path}/{body_file}"))
+        try:
+            write_bundle_index(output_dir, entries)
+        except OSError as e:
+            logger.warning(
+                f"現象: OKF 束ルート index.md の書き込みに失敗しました。 原因: {e} "
+                "対処方法: 出力先ディレクトリの書き込み権限と、index.md という名前の"
+                "ディレクトリが無いことを確認してください。"
+            )
 
     return result
 

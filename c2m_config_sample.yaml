@@ -177,7 +177,17 @@ filesystem_export:
   path_length_limit: 400
 
   # Frontmatter に出力するメタデータフィールドの選択
+  # 未指定の場合は OKF v0.3 項目を含む全項目を出力する (docs/okf-mapping.md 参照)。
+  # 指定した場合も type / resource / confluence_url は常に出力される。
   # frontmatter_fields:
+  #   - type
+  #   - title
+  #   - resource
+  #   - sources
+  #   - generated
+  #   - x-c2m-page-id
+  #   - x-c2m-space-key
+  #   - x-c2m-version
   #   - confluence_url
   #   - confluence_page_id
   #   - confluence_space_key

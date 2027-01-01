@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from c2m_export.confluence import ConfluenceClient
 from c2m_export.fs_export.models import PageNode, SkipRecord
+from c2m_export.fs_export.okf import body_file_name_for_stem
 from c2m_export.utils import generate_unique_name, sanitize_filename
 
 logger = logging.getLogger(__name__)
@@ -164,7 +165,8 @@ def _traverse_dfs(
     if page_filename_mode == "index":
         body_file_name = "index.md"
     else:
-        body_file_name = f"{sanitize_filename(title) or 'untitled'}.md"
+        # OKF 予約名 (index.md / log.md) と衝突するタイトルは回避名にする
+        body_file_name = body_file_name_for_stem(sanitize_filename(title) or "untitled")
 
     node = PageNode(
         page_id=page_id,
@@ -252,7 +254,7 @@ def _traverse_dfs_child(
     if page_filename_mode == "index":
         body_file_name = "index.md"
     else:
-        body_file_name = f"{assigned_dir_name}.md"
+        body_file_name = body_file_name_for_stem(assigned_dir_name)
 
     node = PageNode(
         page_id=page_id,

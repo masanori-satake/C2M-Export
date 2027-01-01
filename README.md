@@ -49,7 +49,7 @@ Confluence Data Center 9.2 のページツリーを REST API で取得し、AI�
 3. **コンテンツ分析（アセスメントモード / `assess`）**:
    - 添付バイナリをダウンロードせずに高速にメタデータを収集し、規模・構造・移設リスク・権限・鮮度のレポート（Markdown & JSON）を出力します。 [詳細ガイド](docs/assessment.md)
 4. **ファイルシステムエクスポート（ファイルシステムモード / `fsexport`）**:
-   - Confluence のページツリーを OS のディレクトリ/ファイル構造に再現し、ページ本文（YAML Frontmatter 付き Markdown）と添付バイナリを保存します。差分同期・レジュームに対応します。 [詳細ガイド](docs/filesystem_export.md)
+   - Confluence のページツリーを OS のディレクトリ/ファイル構造に再現し、ページ本文（YAML Frontmatter 付き Markdown）と添付バイナリを保存します。差分同期・レジュームに対応します。出力は Open Knowledge Format (OKF) v0.3 のバンドルとして読める形式です（束ルート `index.md` に `okf_version: "0.3"`、各ページに `type: "Confluence Page"` 等）。 [詳細ガイド](docs/filesystem_export.md)、[OKF 対応表](docs/okf-mapping.md)
 5. **権限エクスポート（権限モード / `permexport`）**:
    - Confluence のページに設定されたコンテンツ制限 (Read / Read+Write) を収集し、管理者向けの参照用権限レポート（Markdown & JSON）を出力します。 [詳細ガイド](docs/permission_export.md)
 6. **ページツリー表示（ツリーモード / `tree`）**:
@@ -66,6 +66,7 @@ Confluence Data Center 9.2 のページツリーを REST API で取得し、AI�
 | [結合モード詳細](docs/export_combined.md) | 設定ファイル (`c2m_config.yaml`)、CLI パラメータ、Web UI、ファイル名規則 |
 | [アセスメントモード詳細](docs/assessment.md) | 規模・構造・移設リスク分析、推奨ワークフロー |
 | [ファイルシステムエクスポート詳細](docs/filesystem_export.md) | OS ディレクトリ構造出力、差分同期 (`--sync`)・レジューム (`--resume`)・削除ポリシー |
+| [OKF v0.3 対応表](docs/okf-mapping.md) | ファイルシステム出力と Open Knowledge Format (OKF) v0.3 の項目対応、予約名・移行案内 |
 | [権限エクスポート詳細](docs/permission_export.md) | コンテンツ制限収集、集約/分散レポート形式 |
 | [ツリー可視化モード詳細](docs/tree_visualization.md) | 樹形図出力 (text/markdown/json)、付帯情報マーク (🔒/📎N/⚙N)・別表、探索制御 |
 | [AI 連携機能詳細](docs/ai_integration.md) | 分析 CLI (`analyze`)、Agent Skill (`SKILL.md`)、MCP サーバ (`mcp_server.py`) |
